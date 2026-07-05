@@ -1,0 +1,123 @@
+/* Inter — the UI typeface. @import rules must precede all other rules. */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
+@import "tailwindcss";
+
+/*
+ * UE5 Slate design tokens.
+ * Tailwind 4 turns these into utilities: bg-surface-1, text-accent, bg-axis-x…
+ */
+@theme {
+  /* Blue-tinted charcoal elevation ladder (deepest → most elevated) */
+  --color-surface-0: #101114;  /* bars: top bar, tab strips, sidebar icon strip */
+  --color-surface-1: #16181d;  /* panels: sidebar, bottom panel */
+  --color-surface-2: #1d2026;  /* elevated: menus, floating windows, input fills */
+  --color-surface-3: #252932;  /* hover / pressed fills, window title bars */
+
+  /* Brand accent — same hex as the viewport selection outline (OutlineSubsystem) */
+  --color-accent: #ff7a1a;
+
+  /* Axis colors — match the gizmo handle colors */
+  --color-axis-x: #ef5350;
+  --color-axis-y: #8bc34a;
+  --color-axis-z: #42a5f5;
+
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+/* ─── Base ──────────────────────────────────────────────────────────────── */
+
+/* Visible keyboard focus everywhere (mouse clicks don't trigger it) */
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -1px;
+}
+
+/* Tabular figures — numeric readouts don't jitter while values change */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ─── Scrollbars — thin + dark ──────────────────────────────────────────── */
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.14) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgb(255 255 255 / 0.10);
+  border-radius: 5px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgb(255 255 255 / 0.20);
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* ─── Range slider (Environment Mixer) ──────────────────────────────────── */
+
+input[type='range'] {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 4px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.10);
+}
+input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: none;
+  background: var(--color-accent);
+  cursor: pointer;
+  transition: transform 150ms ease-out;
+}
+input[type='range']::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+input[type='range']::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.10);
+}
+input[type='range']::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: none;
+  background: var(--color-accent);
+  cursor: pointer;
+}
+
+/* ─── Color swatch (Environment Mixer) ──────────────────────────────────── */
+
+input[type='color'] {
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 0;
+  background: transparent;
+}
+input[type='color']::-webkit-color-swatch-wrapper {
+  padding: 2px;
+}
+input[type='color']::-webkit-color-swatch {
+  border: none;
+  border-radius: 4px;
+}
+input[type='color']::-moz-color-swatch {
+  border: none;
+  border-radius: 4px;
+}

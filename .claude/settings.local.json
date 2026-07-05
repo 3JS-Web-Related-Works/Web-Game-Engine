@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__claude-in-chrome__tabs_context_mcp",
+      "PowerShell(python --version)",
+      "PowerShell(python \"C:\\\\Users\\\\sitas\\\\.claude\\\\plugins\\\\cache\\\\ui-ux-pro-max-skill\\\\ui-ux-pro-max\\\\2.6.2\\\\.claude\\\\skills\\\\ui-ux-pro-max\\\\scripts\\\\search.py\" \"3D editor professional developer tool dark mode dense desktop\" --design-system -p \"WebEngine Editor\" -f markdown)",
+      "PowerShell(python \"C:\\\\Users\\\\sitas\\\\.claude\\\\plugins\\\\cache\\\\ui-ux-pro-max-skill\\\\ui-ux-pro-max\\\\2.6.2\\\\.claude\\\\skills\\\\ui-ux-pro-max\\\\scripts\\\\search.py\" \"dense professional editor panel toolbar dark\" --domain style -n 4)",
+      "PowerShell(python \"C:\\\\Users\\\\sitas\\\\.claude\\\\plugins\\\\cache\\\\ui-ux-pro-max-skill\\\\ui-ux-pro-max\\\\2.6.2\\\\.claude\\\\skills\\\\ui-ux-pro-max\\\\scripts\\\\search.py\" \"hover states focus tooltip loading empty state\" --domain ux -n 6)",
+      "PowerShell(npm run build 2>$null)",
+      "PowerShell(if \\($?\\) { \"BUILD OK\" } else { \"BUILD FAILED\" })"
+    ]
+  }
+}
