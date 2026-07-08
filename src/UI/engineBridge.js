@@ -11,6 +11,7 @@
  * into engine internals.)
  */
 
+import * as THREE     from 'three'
 import { events }     from '../Engine/Core/EventBus.js'
 import useEditorStore from './store/useEditorStore.js'
 
@@ -23,7 +24,7 @@ export function initEngineBridge(editor) {
 
   // ── Engine → UI ────────────────────────────────────────────────────────
 
-  events.on('world:changed', () => {
+  const syncWorld = () => {
     const actors = _editor.world.getAllActors().map((a) => ({
       sceneId: a.id,
       name:    a.name,
@@ -31,7 +32,8 @@ export function initEngineBridge(editor) {
       visible: a.visible,
     }))
     store().setSceneObjects(actors)
-  })
+  }
+  events.on('world:changed', syncWorld)
 
   events.on('selection:changed', ({ actor }) => {
     store().setSelectedObject(
@@ -91,12 +93,29 @@ export function initEngineBridge(editor) {
       type:    asset.type,
       ext:     asset.ext,
       assetId: asset.assetId,
-      sceneId: asset.actorId,
     })
   })
 
-  // Initial sync
-  events.emit('world:changed', {})
+  // Registry replaced wholesale (project load) — rebuild the browser list.
+  // ext is cosmetic on the tile; blob: paths carry no real extension.
+  const EXT_BY_TYPE = { level: 'level', mesh: 'glb', texture: 'png', hdri: 'hdr', audio: 'mp3', material: 'mat' }
+  events.on('assets:changed', ({ entries }) => {
+    store().setImportedAssets(entries.map((e) => ({
+      id:      e.id,
+      name:    e.name,
+      type:    e.type,
+      ext:     EXT_BY_TYPE[e.type] ?? '',
+      assetId: e.id,
+    })))
+  })
+
+  events.on('level:changed', ({ name, assetId, isDirty }) => {
+    store().setCurrentLevel({ name, assetId, isDirty })
+  })
+
+  // Initial sync — direct call, NOT an event: a broadcast here would mark
+  // the freshly booted (empty) level and project as dirty.
+  syncWorld()
 }
 
 // ── UI → Engine actions ───────────────────────────────────────────────────
@@ -109,6 +128,20 @@ export function selectActor(actorId) {
 
 export function clearSelection() {
   _editor?.getSubsystem('selection').clear()
+}
+
+/** Remove an actor from the world (Outliner X button). */
+export function deleteActor(actorId) {
+  if (!_editor) return
+  const selection = _editor.getSubsystem('selection')
+  if (selection.selected?.id === actorId) selection.clear()   // detach gizmo/outline first
+  _editor.world.destroyActor(actorId)
+}
+
+/** Remove whatever is currently selected (Delete key). */
+export function deleteSelectedActor() {
+  const selected = _editor?.getSubsystem('selection').selected
+  if (selected) deleteActor(selected.id)
 }
 
 // ── Transform gizmo ─────────────────────────────────────────────────────────
@@ -142,6 +175,145 @@ export function loadProject(file) {
 
 export function newProject() {
   _editor?.getSubsystem('project').newProject()
+}
+
+/** Snapshot the scene to sessionStorage and reload (renderer switch). */
+export function reloadWithSceneRestore() {
+  _editor?.getSubsystem('project').snapshotToSessionAndReload()
+}
+
+// ── Levels ──────────────────────────────────────────────────────────────────
+
+export function newLevel() {
+  _editor?.getSubsystem('level').newLevel()
+}
+
+/** @param {string} [name] — omit to save over the current level */
+export function saveLevel(name) {
+  return _editor?.getSubsystem('level').saveLevel(name)
+}
+
+export function openLevel(assetId) {
+  return _editor?.getSubsystem('level').openLevel(assetId)
+}
+
+/**
+ * Add a light to the world (Environment Mixer "+ Add Light").
+ * @param {'AmbientLight'|'DirectionalLight'|'PointLight'|'SpotLight'|'HemisphereLight'} className
+ */
+export function addLight(className) {
+  return _editor?.getSubsystem('environment').createLight(className)
+}
+
+/** Add the shader skybox sphere (blue sky + clouds). Singleton per level. */
+export function addSkybox() {
+  return _editor?.getSubsystem('environment').createSkybox()
+}
+
+/** Spawn a mesh asset where the camera is looking (Place Actors click). */
+export function placeActor(assetId) {
+  return _editor?.getSubsystem('level').placeAtViewCenter(assetId)
+}
+
+// ── Sky sphere params (Environment Mixer "Sky Sphere" section) ─────────────
+
+/** Params of the current skybox, or null when no skybox exists. */
+export function getSkyParams() {
+  const sky = _editor?.world.getAllActors().find((a) => a.type === 'skybox')
+  return sky?.object3D.userData.sky?.get() ?? null
+}
+
+export function setSkyParam(key, value) {
+  const sky = _editor?.world.getAllActors().find((a) => a.type === 'skybox')
+  sky?.object3D.userData.sky?.set(key, value)
+}
+
+// ── Height fog ──────────────────────────────────────────────────────────────
+
+export function getFog() {
+  return _editor?.getSubsystem('environment').getFog() ?? { enabled: false, color: '#aab6c2', density: 0.012 }
+}
+
+export function setFog(patch) {
+  _editor?.getSubsystem('environment').setFog(patch)
+}
+
+// ── Static Mesh Details window ──────────────────────────────────────────────
+
+/**
+ * Load a mesh asset and collect UE-style details. `materials[].ref` are the
+ * LIVE cached materials — mutating them updates every placed instance
+ * (clones share materials), exactly like editing the asset in UE.
+ */
+export async function getMeshAssetDetails(assetId) {
+  if (!_editor) return null
+  const assets = _editor.getSubsystem('assets')
+  const entry  = assets.getById(assetId)
+  if (!entry || entry.type !== 'mesh') return null
+
+  const gltf = await assets.load(assetId)
+
+  let meshCount = 0, vertices = 0, triangles = 0
+  const materials = []
+  const seen = new Set()
+
+  gltf.scene.traverse((o) => {
+    if (!o.isMesh) return
+    meshCount++
+    const geo = o.geometry
+    const pos = geo?.attributes?.position
+    if (pos) {
+      vertices  += pos.count
+      triangles += Math.floor((geo.index ? geo.index.count : pos.count) / 3)
+    }
+    const mats = Array.isArray(o.material) ? o.material : [o.material]
+    for (const m of mats) {
+      if (!m || seen.has(m.uuid)) continue
+      seen.add(m.uuid)
+      materials.push({
+        ref:       m,                                   // live — edits hit all instances
+        name:      m.name || `Material ${materials.length + 1}`,
+        type:      m.type,
+        color:     m.color     ? '#' + m.color.getHexString()    : null,
+        emissive:  m.emissive  ? '#' + m.emissive.getHexString() : null,
+        roughness: typeof m.roughness === 'number' ? m.roughness : null,
+        metalness: typeof m.metalness === 'number' ? m.metalness : null,
+        wireframe: !!m.wireframe,
+      })
+    }
+  })
+
+  // Bounding box of the source scene
+  const box  = new THREE.Box3().setFromObject(gltf.scene)
+  const size = box.getSize(new THREE.Vector3())
+
+  return {
+    name: entry.name,
+    ext:  'glb',
+    stats: {
+      meshCount, vertices, triangles,
+      bounds: [size.x, size.y, size.z].map((n) => +n.toFixed(2)),
+    },
+    materials,
+    // shadow flags read from the first mesh (applied to all on toggle)
+    castShadow:    gltf.scene.children.some((c) => c.castShadow),
+    receiveShadow: gltf.scene.children.some((c) => c.receiveShadow),
+    sceneRef: gltf.scene,   // live — for shadow toggles
+  }
+}
+
+/** Toggle shadow flags on the cached asset scene AND all placed instances. */
+export function setMeshAssetShadow(assetId, { cast, receive }) {
+  if (!_editor) return
+  const apply = (root) => root.traverse((o) => {
+    if (!o.isMesh) return
+    if (cast    !== undefined) o.castShadow    = cast
+    if (receive !== undefined) o.receiveShadow = receive
+  })
+  _editor.getSubsystem('assets').load(assetId).then((gltf) => apply(gltf.scene))
+  for (const actor of _editor.world.getAllActors()) {
+    if (actor.assetId === assetId) apply(actor.object3D)
+  }
 }
 
 /**

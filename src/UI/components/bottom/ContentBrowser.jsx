@@ -1,16 +1,9 @@
 import React, { useState, useRef } from 'react'
 import useEditorStore from '../../store/useEditorStore'
 import { Icon } from '../IconSprite'
-import { importAssetFile } from '../../engineBridge.js'
+import { importAssetFile, openLevel } from '../../engineBridge.js'
 
-// ─── Static mock assets (non-imported) ───────────────────────────────────
-const STATIC_ASSETS = [
-  { id: 'a4', name: 'BrickWall',  type: 'texture',  ext: 'png' },
-  { id: 'a5', name: 'MetalRough', type: 'texture',  ext: 'jpg' },
-  { id: 'a6', name: 'SkyHDRI',    type: 'hdri',     ext: 'hdr' },
-  { id: 'a7', name: 'DefaultMat', type: 'material', ext: 'mat' },
-  { id: 'a8', name: 'AmbientHum', type: 'audio',    ext: 'mp3' },
-]
+const ASSET_DRAG_TYPE = 'application/x-asset-id'
 
 const TYPE_ICON = {
   mesh:     { icon: 'box',       color: 'text-blue-400',   bg: 'bg-blue-500/10'   },
@@ -18,12 +11,15 @@ const TYPE_ICON = {
   material: { icon: 'palette',   color: 'text-purple-400', bg: 'bg-purple-500/10' },
   hdri:     { icon: 'cloud-sun', color: 'text-yellow-400', bg: 'bg-yellow-500/10' },
   audio:    { icon: 'music',     color: 'text-pink-400',   bg: 'bg-pink-500/10'   },
+  level:    { icon: 'map',       color: 'text-cyan-400',   bg: 'bg-cyan-500/10'   },
 }
 
-const FILTERS = ['All', 'Mesh', 'Texture', 'Material', 'HDRI', 'Audio']
+const FILTERS = ['All', 'Level', 'Mesh', 'Texture', 'Material', 'HDRI', 'Audio']
 
 export default function ContentBrowser() {
   const importedAssets = useEditorStore((s) => s.importedAssets)
+  const currentLevel   = useEditorStore((s) => s.currentLevel)
+  const setMeshDetailsAssetId = useEditorStore((s) => s.setMeshDetailsAssetId)
 
   const [filter,    setFilter]    = useState('All')
   const [search,    setSearch]    = useState('')
@@ -33,8 +29,8 @@ export default function ContentBrowser() {
 
   const fileInputRef = useRef(null)
 
-  // Merge static + imported
-  const allAssets = [...STATIC_ASSETS, ...importedAssets]
+  // Every listed asset is real: presets registered at boot + imports + levels
+  const allAssets = importedAssets
 
   const filtered = allAssets.filter((a) => {
     const matchType   = filter === 'All' || a.type === filter.toLowerCase()
@@ -174,10 +170,32 @@ export default function ContentBrowser() {
             {filtered.map((asset) => {
               const { icon, color, bg } = TYPE_ICON[asset.type] ?? { icon: 'box', color: 'text-white/30', bg: 'bg-white/5' }
               const isSelected = selected === asset.id
+              // Only real registered mesh assets can be dragged into the viewport
+              const isDraggable = asset.type === 'mesh' && !!asset.assetId
+              const isLevel     = asset.type === 'level' && !!asset.assetId
               return (
                 <div
                   key={asset.id}
                   onClick={() => setSelected(isSelected ? null : asset.id)}
+                  draggable={isDraggable}
+                  onDragStart={isDraggable ? (e) => {
+                    e.dataTransfer.setData(ASSET_DRAG_TYPE, asset.assetId)
+                    e.dataTransfer.effectAllowed = 'copy'
+                  } : undefined}
+                  onDoubleClick={
+                    isLevel ? () => {
+                      if (currentLevel.isDirty &&
+                          !window.confirm('The current level has unsaved changes. Open this level anyway?')) return
+                      openLevel(asset.assetId)
+                    }
+                    : isDraggable ? () => setMeshDetailsAssetId(asset.assetId)
+                    : undefined
+                  }
+                  title={
+                    isDraggable ? 'Drag to place · double-click for details'
+                    : isLevel   ? 'Double-click to open level'
+                    : undefined
+                  }
                   className={`flex flex-col items-center gap-1 p-1.5 rounded cursor-pointer
                     select-none transition-colors
                     ${isSelected
@@ -186,12 +204,8 @@ export default function ContentBrowser() {
                     }`}
                 >
                   {/* Icon tile */}
-                  <div className={`w-10 h-10 rounded flex items-center justify-center ${bg} relative`}>
+                  <div className={`w-10 h-10 rounded flex items-center justify-center ${bg}`}>
                     <Icon name={icon} size={18} className={color} />
-                    {/* Badge for imported assets */}
-                    {asset.sceneId && (
-                      <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-accent" />
-                    )}
                   </div>
                   {/* Name */}
                   <span className="text-[10px] text-white/50 truncate w-full text-center leading-tight">

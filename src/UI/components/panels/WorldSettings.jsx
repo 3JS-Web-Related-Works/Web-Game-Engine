@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { reloadWithSceneRestore } from '../../engineBridge.js'
 
 // Renderer preference is persisted in localStorage and read at boot
 // by main.js. Changing it requires a reload since the renderer is
@@ -27,7 +28,8 @@ export default function WorldSettings() {
     setPending(value)
   }
 
-  const reload = () => window.location.reload()
+  // Snapshot the scene first — the world survives the renderer switch.
+  const reload = () => reloadWithSceneRestore()
 
   return (
     <div className="flex flex-col h-full">
@@ -72,7 +74,8 @@ export default function WorldSettings() {
         {pending && (
           <div className="mt-3 p-2.5 rounded bg-yellow-500/10 border border-yellow-500/20">
             <p className="text-[11px] text-yellow-200/80 leading-relaxed mb-2">
-              Renderer changes take effect after a reload.
+              Renderer changes take effect after a reload. Your scene is
+              preserved (disk-imported GLTFs excluded).
             </p>
             <button
               onClick={reload}

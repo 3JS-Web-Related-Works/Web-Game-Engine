@@ -35,7 +35,7 @@ export class Actor {
 
   toJSON() {
     const o = this.object3D
-    return {
+    const json = {
       id:      this.id,
       name:    this.name,
       type:    this.type,
@@ -47,5 +47,26 @@ export class Actor {
         scale:    o.scale.toArray(),
       },
     }
+
+    // Skybox carries its shader params (see SkySphere*.js adapter).
+    if (o.userData.sky) {
+      json.sky = o.userData.sky.get()
+    }
+
+    // Lights carry their photometric params so levels can rebuild them.
+    if (o.isLight) {
+      json.light = {
+        className: o.type,                       // 'PointLight' etc.
+        color:     o.color?.getHex(),
+        intensity: o.intensity,
+      }
+      if (o.distance    !== undefined) json.light.distance    = o.distance
+      if (o.decay       !== undefined) json.light.decay       = o.decay
+      if (o.angle       !== undefined) json.light.angle       = o.angle
+      if (o.penumbra    !== undefined) json.light.penumbra    = o.penumbra
+      if (o.groundColor !== undefined) json.light.groundColor = o.groundColor.getHex()
+    }
+
+    return json
   }
 }

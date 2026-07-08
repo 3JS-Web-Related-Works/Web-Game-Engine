@@ -5,6 +5,7 @@ import {
   setGizmoMode  as engineSetMode,
   setGizmoSpace as engineSetSpace,
   setGizmoSnap  as engineSetSnap,
+  deleteSelectedActor,
 } from '../engineBridge.js'
 
 // ─── Small building blocks ───────────────────────────────────────────────────
@@ -113,12 +114,13 @@ export default function ViewportToolbar() {
   useEffect(() => { engineSetSpace(gizmoSpace) }, [gizmoSpace])
   useEffect(() => { engineSetSnap(snap) }, [snap])
 
-  // Unreal/Blender-style mode shortcuts — ignored while typing in a field.
+  // Unreal/Blender-style shortcuts — ignored while typing in a field.
   useEffect(() => {
     const onKey = (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return
       const el = document.activeElement
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
+      if (e.key === 'Delete') { deleteSelectedActor(); return }
       const map = { q: 'select', w: 'translate', e: 'rotate', r: 'scale' }
       const mode = map[e.key.toLowerCase()]
       if (mode) setGizmoMode(mode)

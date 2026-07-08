@@ -81,12 +81,69 @@ export class ProjectSubsystem extends Subsystem {
 
     const assets = this.engine.getSubsystem('assets')
     assets.fromJSON(data.assets ?? [])
+    // Registry replaced wholesale — let the Content Browser resync its list.
+    events.emit('assets:changed', { entries: assets.getAll() })
     await this.engine.world.fromJSON(data.scene, assets)
 
     this.name    = data.projectName ?? 'Untitled Project'
     this.isDirty = false
     this._notify()
     console.log(`[Project] Loaded "${this.name}" — ${data.scene?.actors?.length ?? 0} actors`)
+  }
+
+  // ─── Session snapshot — scene survives a renderer-switch reload ────────
+
+  static SESSION_KEY = 'webengine.sceneRestore'
+
+  /** Serialize the whole editing session into sessionStorage, then reload. */
+  snapshotToSessionAndReload() {
+    const levelSub = this.engine.getSubsystem('level')
+    const snapshot = {
+      assets:      this.engine.getSubsystem('assets').toJSON(),
+      scene:       this.engine.world.toJSON(),
+      environment: this.engine.getSubsystem('environment').toJSON(),
+      level:       levelSub ? { ...levelSub.currentLevel, isDirty: levelSub.isDirty } : null,
+      projectName: this.name,
+      isDirty:     this.isDirty,
+    }
+    sessionStorage.setItem(ProjectSubsystem.SESSION_KEY, JSON.stringify(snapshot))
+    console.log('[Project] Scene snapshot saved — reloading for renderer switch')
+    window.location.reload()
+  }
+
+  /** Restore a pre-reload snapshot if one exists. Returns true if restored. */
+  async restoreFromSession() {
+    const raw = sessionStorage.getItem(ProjectSubsystem.SESSION_KEY)
+    if (!raw) return false
+    sessionStorage.removeItem(ProjectSubsystem.SESSION_KEY)
+
+    let snapshot
+    try {
+      snapshot = JSON.parse(raw)
+    } catch {
+      console.error('[Project] Corrupt session snapshot — starting fresh')
+      return false
+    }
+
+    const assets = this.engine.getSubsystem('assets')
+    assets.fromJSON(snapshot.assets ?? [])
+    events.emit('assets:changed', { entries: assets.getAll() })
+
+    await this.engine.world.fromJSON(snapshot.scene, assets)
+    this.engine.getSubsystem('environment').fromJSON(snapshot.environment)
+
+    const levelSub = this.engine.getSubsystem('level')
+    if (levelSub && snapshot.level) {
+      levelSub.currentLevel = { assetId: snapshot.level.assetId, name: snapshot.level.name }
+      levelSub.isDirty      = snapshot.level.isDirty ?? false
+      levelSub._notify()
+    }
+
+    this.name    = snapshot.projectName ?? 'Untitled Project'
+    this.isDirty = snapshot.isDirty ?? false
+    this._notify()
+    console.log(`[Project] Scene restored after renderer switch — ${snapshot.scene?.actors?.length ?? 0} actors`)
+    return true
   }
 
   // ─── Dirty tracking ────────────────────────────────────────────────────

@@ -111,6 +111,10 @@ export function IconSprite() {
       <S id="music">
         <path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" />
       </S>
+      <S id="map">
+        <path d="M1 6v16l7-4 8 4 7-4V2l-7 4-8-4-7 4z" />
+        <line x1="8" y1="2" x2="8" y2="18" /><line x1="16" y1="6" x2="16" y2="22" />
+      </S>
 
       {/* ── Generic UI ── */}
       <S id="eye">

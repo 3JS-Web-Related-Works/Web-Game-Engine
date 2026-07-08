@@ -1,18 +1,18 @@
 /**
- * EnvironmentSubsystem.js — default world environment (UE equivalent:
- * the SkyAtmosphere / environment that every default level ships with).
+ * EnvironmentSubsystem.js — world environment factory.
  *
- * Owns the procedural sky and the PBR environment lighting derived
- * from it. It is NOT an Actor: it never appears in the Outliner,
- * can't be selected, and doesn't serialise as level content.
+ * The editor boots into a BLACK, unlit scene: no sky, no ambient, no
+ * IBL. Everything visible is content the user adds — lights and the
+ * shader skybox — through the Environment Light Mixer.
+ *
+ * Lights and the skybox are spawned as ACTORS: they show in the
+ * Outliner and serialize with the level. The skybox rebuild on level
+ * load is renderer-specific, so this subsystem registers a 'skybox'
+ * builder with the World (the World itself stays renderer-agnostic).
  *
  * Renderer split (same lazy-import pattern as RendererFactory):
- *   WebGL  → Sky      (GLSL ShaderMaterial)
- *   WebGPU → SkyMesh  (TSL node material — GLSL Sky won't compile there)
- *
- * Public API:
- *   engine.getSubsystem('environment').setSun(elevationDeg, azimuthDeg)
- *   e.g. setSun(25, 180) = day (default), setSun(3, 200) = sunset
+ *   WebGL  → SkySphereGL  (GLSL ShaderMaterial, src/shaders/*.glsl)
+ *   WebGPU → SkySphereGPU (TSL node material)
  */
 
 import * as THREE    from 'three'
@@ -21,90 +21,108 @@ import { Subsystem } from '../Core/Subsystem.js'
 export class EnvironmentSubsystem extends Subsystem {
 
   async init() {
-    this._sun  = new THREE.Vector3()
-    this.elevation = 25    // degrees above the horizon
-    this.azimuth   = 180   // degrees around Y
+    // Level loads need to rebuild the skybox with the active renderer's
+    // material — serialized shader params ride on the actor entry.
+    this.engine.world.registerBuilder('skybox', (entry) => this._createSkyMesh(entry?.sky))
 
-    const type = this.engine.renderer.type
+    // Height fog state (exponential fog; applied to the scene)
+    this._fog = { enabled: false, color: '#aab6c2', density: 0.012 }
 
-    if (type === 'webgpu') {
-      const { SkyMesh } = await import('three/examples/jsm/objects/SkyMesh.js')
-      this._sky = new SkyMesh()
-      this._sky.turbidity.value       = 8
-      this._sky.rayleigh.value        = 1.5
-      this._sky.mieCoefficient.value  = 0.005
-      this._sky.mieDirectionalG.value = 0.8
-      this._isNodeSky = true
-    } else {
-      const { Sky } = await import('three/examples/jsm/objects/Sky.js')
-      this._sky = new Sky()
-      const u = this._sky.material.uniforms
-      u.turbidity.value       = 8
-      u.rayleigh.value        = 1.5
-      u.mieCoefficient.value  = 0.005
-      u.mieDirectionalG.value = 0.8
-      this._isNodeSky = false
+    console.log('[Environment] Ready — scene starts unlit (add lights via the Mixer)')
+  }
+
+  // ─── Lights ────────────────────────────────────────────────────────────
+
+  /**
+   * Create a light of the given class with sensible defaults and spawn
+   * it into the world as an Actor (visible in Outliner, serialises).
+   * @param {'AmbientLight'|'DirectionalLight'|'PointLight'|'SpotLight'|'HemisphereLight'} className
+   * @returns {import('../World/Actor.js').Actor | null}
+   */
+  createLight(className) {
+    let light
+    switch (className) {
+      case 'AmbientLight':
+        light = new THREE.AmbientLight(0xffffff, 0.5)
+        break
+      case 'DirectionalLight':
+        light = new THREE.DirectionalLight(0xffffff, 1.5)
+        light.position.set(5, 8, 5)
+        break
+      case 'PointLight':
+        light = new THREE.PointLight(0xffffff, 2)
+        light.position.set(0, 3, 0)
+        break
+      case 'SpotLight':
+        light = new THREE.SpotLight(0xffffff, 2, 0, Math.PI / 6, 0.3)
+        light.position.set(0, 5, 0)
+        break
+      case 'HemisphereLight':
+        light = new THREE.HemisphereLight(0xbde3ff, 0x4c3a2d, 0.8)
+        break
+      default:
+        console.error(`[Environment] Unknown light class: ${className}`)
+        return null
     }
 
-    // Radius must sit inside the camera far plane (1000).
-    this._sky.scale.setScalar(450)
-    this.engine.world.scene.add(this._sky)
+    // UE-style numbering: PointLight, PointLight2, PointLight3…
+    const existing = this.engine.world.getAllActors()
+      .filter((a) => a.type === 'light' && a.object3D.type === className).length
+    const name = existing === 0 ? className : `${className}${existing + 1}`
 
-    this.setSun(this.elevation, this.azimuth)
-    console.log(`[Environment] Procedural sky initialised (${type})`)
+    const actor = this.engine.world.spawnActor(light, { name, type: 'light' })
+    console.log(`[Environment] Added ${name}`)
+    return actor
   }
 
-  // ─── Sun control ───────────────────────────────────────────────────────
+  // ─── Skybox ────────────────────────────────────────────────────────────
 
-  setSun(elevationDeg, azimuthDeg) {
-    this.elevation = elevationDeg
-    this.azimuth   = azimuthDeg
+  /**
+   * Spawn the shader skybox sphere (blue sky + procedural clouds) as an
+   * Actor. Only one can exist — returns the existing one if present.
+   * @returns {Promise<import('../World/Actor.js').Actor>}
+   */
+  async createSkybox() {
+    const existing = this.engine.world.getAllActors().find((a) => a.type === 'skybox')
+    if (existing) {
+      console.warn('[Environment] Skybox already exists')
+      return existing
+    }
 
-    const phi   = THREE.MathUtils.degToRad(90 - elevationDeg)
-    const theta = THREE.MathUtils.degToRad(azimuthDeg)
-    this._sun.setFromSphericalCoords(1, phi, theta)
-
-    if (this._isNodeSky) this._sky.sunPosition.value.copy(this._sun)
-    else this._sky.material.uniforms.sunPosition.value.copy(this._sun)
-
-    // Re-derive PBR environment lighting from the new sky (WebGL only;
-    // PMREMGenerator is WebGL-specific — WebGPU keeps the sky visual only).
-    if (this.engine.renderer.type === 'webgl') this._buildEnvironment()
+    const mesh  = await this._createSkyMesh()
+    const actor = this.engine.world.spawnActor(mesh, { name: 'SkySphere', type: 'skybox' })
+    console.log(`[Environment] Skybox added (${this.engine.renderer.type} shader)`)
+    return actor
   }
 
-  // ─── PBR environment from the sky ──────────────────────────────────────
-
-  _buildEnvironment() {
-    const renderer = this.engine.renderer
-    const scene    = this.engine.world.scene
-
-    this._pmrem ??= new THREE.PMREMGenerator(renderer.instance)
-
-    // Render the sky alone into the env map, then put it back.
-    this._sky.position.set(0, 0, 0)
-    const envScene = new THREE.Scene()
-    envScene.add(this._sky)
-
-    this._envRT?.dispose()
-    this._envRT = this._pmrem.fromScene(envScene)
-
-    scene.add(this._sky)
-    scene.environment = this._envRT.texture
+  /** Renderer-appropriate sky sphere mesh (lazy-imports the shader module). */
+  async _createSkyMesh(params) {
+    if (this.engine.renderer.type === 'webgpu') {
+      const { createSkySphereMesh } = await import('../Environment/SkySphereGPU.js')
+      return createSkySphereMesh(params)
+    }
+    const { createSkySphereMesh } = await import('../Environment/SkySphereGL.js')
+    return createSkySphereMesh(params)
   }
 
-  // ─── Per-frame ─────────────────────────────────────────────────────────
+  // ─── Height fog ────────────────────────────────────────────────────────
 
-  /** Sky follows the camera, so it can never clip the far plane. */
-  tick() {
-    this._sky?.position.copy(this.engine.camera.position)
+  /** @param {{ enabled?: boolean, color?: string, density?: number }} patch */
+  setFog(patch = {}) {
+    Object.assign(this._fog, patch)
+    const scene = this.engine.world.scene
+    scene.fog = this._fog.enabled
+      ? new THREE.FogExp2(new THREE.Color(this._fog.color), this._fog.density)
+      : null
   }
 
-  // ─── Teardown ──────────────────────────────────────────────────────────
+  getFog() { return { ...this._fog } }
 
-  shutdown() {
-    this._sky?.parent?.remove(this._sky)
-    this._envRT?.dispose()
-    this._pmrem?.dispose()
-    this.engine.world.scene.environment = null
+  // ─── Environment serialization (levels / session restore) ─────────────
+
+  toJSON()      { return { fog: this.getFog() } }
+
+  fromJSON(data) {
+    this.setFog(data?.fog ?? { enabled: false, color: '#aab6c2', density: 0.012 })
   }
 }

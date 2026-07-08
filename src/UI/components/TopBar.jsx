@@ -1,9 +1,16 @@
 import React, { useState, useRef } from 'react'
 import useEditorStore from '../store/useEditorStore'
-import { saveProject, loadProject, newProject } from '../engineBridge.js'
+import {
+  saveProject, loadProject, newProject,
+  newLevel, saveLevel,
+} from '../engineBridge.js'
 
 const MENUS = {
   File: [
+    { label: 'New Level' },
+    { label: 'Save Level' },
+    { label: 'Save Level As…' },
+    null,
     { label: 'New Project',   shortcut: 'Ctrl N' },
     { label: 'Open Project',  shortcut: 'Ctrl O' },
     null,
@@ -24,6 +31,7 @@ const MENUS = {
   ],
   Window: [
     { label: 'Environment Mixer' },
+    { label: 'Place Actors' },
     null,
     { label: 'Outliner' },
     { label: 'Details Panel' },
@@ -51,15 +59,48 @@ const MENUS = {
 
 export default function TopBar() {
   const [openMenu, setOpenMenu] = useState(null)
-  const projectMeta = useEditorStore((s) => s.projectMeta)
+  const projectMeta  = useEditorStore((s) => s.projectMeta)
+  const currentLevel = useEditorStore((s) => s.currentLevel)
   const setEnvironmentMixerOpen = useEditorStore((s) => s.setEnvironmentMixerOpen)
+  const setPlaceActorsOpen      = useEditorStore((s) => s.setPlaceActorsOpen)
   const fileInputRef = useRef(null)
 
   const toggle = (name) => setOpenMenu((prev) => (prev === name ? null : name))
 
+  const promptLevelName = (initial) => {
+    const name = window.prompt('Level name:', initial)?.trim()
+    return name || null
+  }
+
   const handleMenuAction = (label) => {
     setOpenMenu(null)
     switch (label) {
+      case 'New Level':
+        if (currentLevel.isDirty) {
+          if (!window.confirm('The current level has unsaved changes. Start a new level anyway?')) return
+        }
+        newLevel()
+        break
+
+      case 'Save Level': {
+        // Untitled level needs a name first (creates the browser asset)
+        if (!currentLevel.assetId) {
+          const name = promptLevelName(currentLevel.name)
+          if (!name) return
+          saveLevel(name)
+        } else {
+          saveLevel()
+        }
+        break
+      }
+
+      case 'Save Level As…': {
+        const name = promptLevelName(currentLevel.name)
+        if (!name) return
+        saveLevel(name)
+        break
+      }
+
       case 'New Project':
         if (projectMeta.isDirty) {
           if (!window.confirm('You have unsaved changes. Start a new project anyway?')) return
@@ -78,6 +119,10 @@ export default function TopBar() {
 
       case 'Environment Mixer':
         setEnvironmentMixerOpen(true)
+        break
+
+      case 'Place Actors':
+        setPlaceActorsOpen(true)
         break
 
       default:
@@ -149,13 +194,14 @@ export default function TopBar() {
         ))}
       </div>
 
-      {/* Project name + dirty indicator — centered */}
+      {/* Project + level name + dirty indicator — centered */}
       <div className="absolute left-1/2 -translate-x-1/2 flex items-center gap-1.5">
         {projectMeta.isDirty && (
           <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" />
         )}
         <span className="text-xs text-white/40 font-medium">
           {projectMeta.name}
+          <span className="text-white/25"> — {currentLevel.name}</span>
         </span>
       </div>
 

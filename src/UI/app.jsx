@@ -3,7 +3,9 @@ import TopBar          from './components/TopBar'
 import ViewportToolbar from './components/ViewportToolbar'
 import Sidebar         from './components/Sidebar'
 import BottomBar       from './components/BottomBar'
-import EnvironmentMixer from './components/windows/EnvironmentMixer'
+import EnvironmentMixer  from './components/windows/EnvironmentMixer'
+import PlaceActors       from './components/windows/PlaceActors'
+import StaticMeshDetails from './components/windows/StaticMeshDetails'
 import { IconSprite }  from './components/IconSprite'
 
 export default function App() {
@@ -24,6 +26,8 @@ export default function App() {
 
       {/* Floating windows */}
       <EnvironmentMixer />
+      <PlaceActors />
+      <StaticMeshDetails />
     </div>
   )
 }

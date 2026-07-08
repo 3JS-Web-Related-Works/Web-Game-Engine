@@ -21,6 +21,18 @@ export class World {
     /** @type {Map<string, Actor>} */
     this._actors = new Map()
     this._idCounter = 0
+
+    /**
+     * Type-specific actor rebuilders for fromJSON (e.g. the skybox needs
+     * a renderer-specific material the World can't know about).
+     * @type {Map<string, (entry: object) => THREE.Object3D | Promise<THREE.Object3D>>}
+     */
+    this._builders = new Map()
+  }
+
+  /** Register how to rebuild actors of a given type on level load. */
+  registerBuilder(type, fn) {
+    this._builders.set(type, fn)
   }
 
   // ─── Spawn / Destroy ───────────────────────────────────────────────────
@@ -66,8 +78,16 @@ export class World {
   getActor(id)        { return this._actors.get(id) }
   getAllActors()      { return [...this._actors.values()] }
 
-  /** Object3Ds that raycasting should test (actor roots). */
-  raycastTargets()    { return [...this._actors.values()].map((a) => a.object3D) }
+  /**
+   * Object3Ds that raycasting should test (actor roots).
+   * The skybox surrounds the camera — including it would swallow every
+   * click (deselect) and every drag-drop placement, so it's skipped.
+   */
+  raycastTargets() {
+    return [...this._actors.values()]
+      .filter((a) => a.type !== 'skybox')
+      .map((a) => a.object3D)
+  }
 
   /** Resolve a raycast hit (possibly a deep child mesh) to its Actor. */
   resolveActor(object3D) {
@@ -91,9 +111,9 @@ export class World {
 
   /**
    * Rebuild the world from JSON.
-   * Asset-backed actors are reloaded through the AssetSubsystem;
-   * others restore as empty groups (lights/primitives serialisation
-   * can be added per-type later).
+   * Asset-backed actors reload through the AssetSubsystem; lights are
+   * reconstructed from their serialized params; anything else restores
+   * as an empty group (primitive serialisation can be added per-type later).
    * @param {object} data
    * @param {import('../Subsystems/AssetSubsystem.js').AssetSubsystem} assets
    */
@@ -106,6 +126,10 @@ export class World {
       if (entry.assetId && assets) {
         const gltf = await assets.load(entry.assetId)
         object3D = gltf.scene.clone()
+      } else if (entry.light) {
+        object3D = this._buildLight(entry.light)
+      } else if (this._builders.has(entry.type)) {
+        object3D = await this._builders.get(entry.type)(entry)
       } else {
         object3D = new THREE.Group()
       }
@@ -119,5 +143,34 @@ export class World {
 
       this.spawnActor(object3D, { type: entry.type, assetId: entry.assetId })
     }
+  }
+
+  /** Reconstruct a THREE light from serialized params (see Actor.toJSON). */
+  _buildLight(p) {
+    let light
+    switch (p.className) {
+      case 'AmbientLight':
+        light = new THREE.AmbientLight(p.color, p.intensity)
+        break
+      case 'DirectionalLight':
+        light = new THREE.DirectionalLight(p.color, p.intensity)
+        break
+      case 'PointLight':
+        light = new THREE.PointLight(p.color, p.intensity, p.distance ?? 0, p.decay ?? 2)
+        break
+      case 'SpotLight':
+        light = new THREE.SpotLight(
+          p.color, p.intensity, p.distance ?? 0,
+          p.angle ?? Math.PI / 3, p.penumbra ?? 0, p.decay ?? 2
+        )
+        break
+      case 'HemisphereLight':
+        light = new THREE.HemisphereLight(p.color, p.groundColor, p.intensity)
+        break
+      default:
+        console.warn(`[World] Unknown light class "${p.className}" — restoring as group`)
+        return new THREE.Group()
+    }
+    return light
   }
 }

@@ -17,6 +17,7 @@ import { SelectionSubsystem }      from './Subsystems/SelectionSubsystem.js'
 import { OutlineSubsystem }        from './Subsystems/OutlineSubsystem.js'
 import { GizmoSubsystem }          from './Subsystems/GizmoSubsystem.js'
 import { ProjectSubsystem }        from './Subsystems/ProjectSubsystem.js'
+import { LevelSubsystem }          from './Subsystems/LevelSubsystem.js'
 
 export class EditorEngine extends Engine {
 
@@ -27,6 +28,7 @@ export class EditorEngine extends Engine {
     this.addSubsystem('outline',   new OutlineSubsystem(this))
     this.addSubsystem('gizmo',     new GizmoSubsystem(this))
     this.addSubsystem('project',   new ProjectSubsystem(this))
+    this.addSubsystem('level',     new LevelSubsystem(this))
   }
 
   async _init(options) {

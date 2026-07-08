@@ -1,7 +1,7 @@
 import React from 'react'
 import useEditorStore from '../../store/useEditorStore'
 import { Icon } from '../IconSprite'
-import { selectActor, clearSelection } from '../../engineBridge.js'
+import { selectActor, clearSelection, deleteActor } from '../../engineBridge.js'
 
 // Sprite icon per object type
 const TYPE_ICON = {
@@ -11,6 +11,7 @@ const TYPE_ICON = {
   camera: 'video',
   helper: 'axes',
   object: 'box',
+  skybox: 'cloud-sun',
 }
 
 const TYPE_COLOR = {
@@ -20,6 +21,7 @@ const TYPE_COLOR = {
   camera: 'text-purple-400',
   helper: 'text-white/20',
   object: 'text-white/30',
+  skybox: 'text-cyan-400',
 }
 
 export default function Outliner() {
@@ -51,7 +53,7 @@ export default function Outliner() {
                   if (isSelected) clearSelection()
                   else selectActor(obj.sceneId)
                 }}
-                className={`relative flex items-center gap-2 px-3 py-1.5 text-xs cursor-pointer select-none
+                className={`group relative flex items-center gap-2 px-3 py-1.5 text-xs cursor-pointer select-none
                   transition-colors
                   ${isSelected
                     ? 'bg-accent/15 text-white'
@@ -80,6 +82,20 @@ export default function Outliner() {
                   size={11}
                   className={`shrink-0 ${obj.visible ? 'text-white/25' : 'text-white/10'}`}
                 />
+
+                {/* Delete — shows on row hover */}
+                <button
+                  title="Delete (Del)"
+                  onClick={(e) => {
+                    e.stopPropagation()          // don't toggle selection
+                    deleteActor(obj.sceneId)
+                  }}
+                  className="shrink-0 w-4 h-4 flex items-center justify-center rounded
+                             opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer
+                             text-white/30 hover:text-red-400 hover:bg-red-500/10"
+                >
+                  <Icon name="x" size={10} />
+                </button>
               </div>
             )
           })

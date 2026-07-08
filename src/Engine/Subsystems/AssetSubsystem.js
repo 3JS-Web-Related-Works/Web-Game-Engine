@@ -20,6 +20,7 @@ export const AssetType = {
   MATERIAL: 'material',
   HDRI:     'hdri',
   AUDIO:    'audio',
+  LEVEL:    'level',
 }
 
 export class AssetSubsystem extends Subsystem {
@@ -39,10 +40,18 @@ export class AssetSubsystem extends Subsystem {
 
   // ─── Registry ──────────────────────────────────────────────────────────
 
-  register({ name, type, path, tags = [] }) {
+  register({ name, type, path, tags = [], data = undefined }) {
     const id = `asset_${String(++this._idCounter).padStart(4, '0')}`
-    this._entries.set(id, { id, name, type, path, tags, lastModified: Date.now() })
+    this._entries.set(id, { id, name, type, path, tags, data, lastModified: Date.now() })
     return id
+  }
+
+  /** Merge fields into an existing entry (e.g. re-saving a level's data). */
+  updateEntry(id, patch) {
+    const entry = this._entries.get(id)
+    if (!entry) throw new Error(`[Assets] Unknown asset id: ${id}`)
+    Object.assign(entry, patch, { lastModified: Date.now() })
+    return entry
   }
 
   getById(id)  { return this._entries.get(id) }
@@ -111,7 +120,9 @@ export class AssetSubsystem extends Subsystem {
   // ─── GLTF import pipeline ──────────────────────────────────────────────
 
   /**
-   * Import a local .gltf/.glb File: register → load → spawn into world.
+   * Import a local .gltf/.glb File: register → preload → Content Browser.
+   * UE-style: importing does NOT place anything in the world — drag the
+   * asset from the Content Browser into the viewport to spawn instances.
    * @param {File} file
    */
   async importGLTF(file) {
@@ -120,11 +131,7 @@ export class AssetSubsystem extends Subsystem {
     console.log(`[Assets] Importing "${file.name}" (${(file.size / 1024).toFixed(1)} KB)`)
 
     const assetId = this.register({ name, type: AssetType.MESH, path: url, tags: ['imported'] })
-    const gltf    = await this.load(assetId)
-
-    const actor = this.engine.world.spawnActor(gltf.scene, {
-      name, type: 'mesh', assetId,
-    })
+    await this.load(assetId)   // validate + warm the cache
 
     events.emit('asset:imported', {
       id: assetId,
@@ -132,11 +139,35 @@ export class AssetSubsystem extends Subsystem {
       type: 'mesh',
       ext: file.name.split('.').pop().toLowerCase(),
       assetId,
-      actorId: actor.id,
     })
 
-    console.log(`[Assets] "${name}" spawned (${assetId} → ${actor.id})`)
-    return { assetId, actorId: actor.id, name }
+    console.log(`[Assets] "${name}" imported (${assetId})`)
+    return { assetId, name }
+  }
+
+  /**
+   * Spawn a world instance of a mesh asset (viewport drag & drop).
+   * @param {string} assetId
+   * @param {THREE.Vector3 | {x,y,z}} [position]
+   * @returns {Promise<import('../World/Actor.js').Actor>}
+   */
+  async spawnFromAsset(assetId, position) {
+    const entry = this._entries.get(assetId)
+    if (!entry) throw new Error(`[Assets] Unknown asset id: ${assetId}`)
+    if (entry.type !== AssetType.MESH) {
+      throw new Error(`[Assets] Cannot spawn asset of type "${entry.type}"`)
+    }
+
+    const gltf  = await this.load(assetId)
+    const clone = gltf.scene.clone(true)
+
+    const actor = this.engine.world.spawnActor(clone, {
+      name: entry.name, type: 'mesh', assetId,
+    })
+    if (position) actor.object3D.position.copy(position)
+
+    console.log(`[Assets] "${entry.name}" spawned (${assetId} → ${actor.id})`)
+    return actor
   }
 
   // ─── Serialisation ─────────────────────────────────────────────────────

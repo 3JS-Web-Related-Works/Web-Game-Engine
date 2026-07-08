@@ -5,6 +5,11 @@ const useEditorStore = create((set) => ({
   projectMeta: { name: 'Untitled Project', isDirty: false },
   setProjectMeta: (meta) => set({ projectMeta: meta }),
 
+  // Current level (assetId null = untitled, not yet in the Content Browser)
+  // isDirty tracks unsaved changes to the LEVEL (projectMeta.isDirty is project-wide)
+  currentLevel: { name: 'Untitled Level', assetId: null, isDirty: false },
+  setCurrentLevel: (level) => set({ currentLevel: level }),
+
   // Sidebar panel: 'outliner' | 'details' | 'world' | null
   activePanel: null,
   setActivePanel: (panel) =>
@@ -15,6 +20,13 @@ const useEditorStore = create((set) => ({
   // Floating windows
   environmentMixerOpen: false,
   setEnvironmentMixerOpen: (open) => set({ environmentMixerOpen: open }),
+
+  placeActorsOpen: false,
+  setPlaceActorsOpen: (open) => set({ placeActorsOpen: open }),
+
+  // Static Mesh Details window — asset id being inspected (null = closed)
+  meshDetailsAssetId: null,
+  setMeshDetailsAssetId: (id) => set({ meshDetailsAssetId: id }),
 
   // Bottom panel: null (collapsed) | 'content' | 'log'
   activeBottomTab: null,
