@@ -1,0 +1,13 @@
+# Dependencies
+node_modules/
+
+# Build output — GitHub Pages builds via Actions, no need to track
+dist/
+
+# Vite cache
+.vite/
+
+# Editor / OS noise
+.DS_Store
+Thumbs.db
+*.log
